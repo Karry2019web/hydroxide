@@ -309,16 +309,29 @@ func (c *Client) UpdateDraftMessage(msg *Message) (*Message, error) {
 }
 
 func (c *Client) doMessages(action string, ids []string) error {
-	reqData := struct {
-		IDs []string
-	}{ids}
-	req, err := c.newJSONRequest(http.MethodPut, "/messages/"+action, &reqData)
-	if err != nil {
-		return err
-	}
+	// Proton API has a 200-ID limit per request (see issue #311).
+	// Chunk into batches of 200 to avoid 'The IDs maximum is 200' error.
+	const maxIDs = 200
+	for i := 0; i < len(ids); i += maxIDs {
+		end := i + maxIDs
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[i:end]
+		reqData := struct {
+			IDs []string
+		}{chunk}
+		req, err := c.newJSONRequest(http.MethodPut, "/messages/"+action, &reqData)
+		if err != nil {
+			return err
+		}
 
-	// TODO: the response contains one response per message
-	return c.doJSON(req, nil)
+		// TODO: the response contains one response per message
+		if err := c.doJSON(req, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Client) MarkMessagesRead(ids []string) error {
